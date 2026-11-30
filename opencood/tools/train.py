@@ -33,6 +33,8 @@ def main():
     opencood_train_dataset = build_dataset(hypes, visualize=False, train=True)
     opencood_validate_dataset = build_dataset(hypes, visualize=False, train=False)
 
+    num_workers = hypes["train_params"].get("num_workers", 8)
+
     if opt.distributed:
         sampler_train = DistributedSampler(opencood_train_dataset)
         sampler_val = DistributedSampler(opencood_validate_dataset, shuffle=False)
@@ -40,16 +42,16 @@ def main():
         batch_sampler_train = torch.utils.data.BatchSampler(sampler_train, hypes["train_params"]["batch_size"], drop_last=True)
 
         train_loader = DataLoader(
-            opencood_train_dataset, batch_sampler=batch_sampler_train, num_workers=8, collate_fn=opencood_train_dataset.collate_batch_train
+            opencood_train_dataset, batch_sampler=batch_sampler_train, num_workers=num_workers, collate_fn=opencood_train_dataset.collate_batch_train
         )
         val_loader = DataLoader(
-            opencood_validate_dataset, sampler=sampler_val, num_workers=8, collate_fn=opencood_train_dataset.collate_batch_train, drop_last=False
+            opencood_validate_dataset, sampler=sampler_val, num_workers=num_workers, collate_fn=opencood_train_dataset.collate_batch_train, drop_last=False
         )
     else:
         train_loader = DataLoader(
             opencood_train_dataset,
             batch_size=hypes["train_params"]["batch_size"],
-            num_workers=8,
+            num_workers=num_workers,
             collate_fn=opencood_train_dataset.collate_batch_train,
             shuffle=True,
             pin_memory=False,
@@ -58,7 +60,7 @@ def main():
         val_loader = DataLoader(
             opencood_validate_dataset,
             batch_size=hypes["train_params"]["batch_size"],
-            num_workers=8,
+            num_workers=num_workers,
             collate_fn=opencood_train_dataset.collate_batch_train,
             shuffle=False,
             pin_memory=False,
