@@ -1,0 +1,70 @@
+name: disconet
+root_dir: opv2v_data_dumping/train
+validate_dir: opv2v_data_dumping/val
+data_augment: []
+fusion:
+  core_method: DiscoNetDataset
+  args:
+    rsu: false
+    area_extents: [[-32, 32], [-32, 32], [-3, 2]]
+    kd_flag: false # Enable with positive kd_weight and a pretrained teacher checkpoint.
+    use_vis: false
+    grid_size: [256, 256, 13]
+train_params:
+  batch_size: 1
+  num_workers: 0
+  epoches: 100
+  eval_freq: 1
+  save_freq: 5
+  max_cav: 5
+optimizer:
+  core_method: Adam
+  lr: 0.002
+  args:
+    eps: 1e-10
+    weight_decay: 1e-4
+lr_scheduler:
+  core_method: multistep
+  gamma: 0.1
+  step_size: [10, 20]
+loss:
+  name: disconet_loss
+  core_method: disconet_loss
+  args:
+    cls_weight: 1.0
+    reg_weight: 2.0
+    kd_weight: 0.0
+model:
+  core_method: disconet
+  name: disconet
+  args:
+    in_channels: 13
+    fusion_channels: 256
+    category_num: 2
+    anchor_size: &anchor_sizes
+      - [2.0, 4.0, 0.0]
+      - [2.0, 4.0, 1.5707963267948966]
+      - [2.0, 4.0, -0.7853981633974483]
+      - [3.0, 12.0, 0.0]
+      - [3.0, 12.0, 1.5707963267948966]
+      - [3.0, 12.0, -0.7853981633974483]
+    voxel_size: [0.25, 0.25, 0.4]
+    downsample_rate: 8
+    compress_level: 0
+
+postprocess:
+  core_method: DiscoNetPostprocessor
+  anchor_args:
+    cav_lidar_range: [-32, -32, -3, 32, 32, 2]
+    voxel_size: [0.25, 0.25, 0.4]
+    grid_size: [256, 256, 13]
+    sizes: *anchor_sizes
+  target_args:
+    score_threshold: 0.2
+  nms_thresh: 0.15
+  pre_nms_topk: 1000
+  max_num: 100
+
+teacher:
+  core_method: teacher_net
+  checkpoint: "" # Required when distillation is enabled.
