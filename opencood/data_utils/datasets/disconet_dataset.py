@@ -12,7 +12,8 @@ from torch.utils.data import Dataset
 from opencood.data_utils.post_processor import build_postprocessor
 
 
-class DiscoNetDataset(Dataset):
+# Instantiated dynamically through the OpenCOOD dataset registry.
+class DiscoNetDataset(Dataset):  # noqa: DC03
     """
     Load synchronized agent records and prepare single-sweep BEV inputs.
 
@@ -22,8 +23,8 @@ class DiscoNetDataset(Dataset):
         Training configuration containing dataset paths, grid dimensions,
         anchor specifications and the maximum number of active agents.
     visualize : bool
-        Accepted for compatibility with the dataset factory. Raw point
-        clouds are not loaded by this dataset.
+        Prepare occupied voxel centres for visualization. Original point
+        coordinates and measured intensity are unavailable in these records.
     train : bool
         Select ``root_dir`` for training or ``validate_dir`` for validation.
     communication_interface : object, optional
@@ -39,6 +40,7 @@ class DiscoNetDataset(Dataset):
         if communication_interface is not None:
             raise ValueError("DiscoNetDataset supports offline training only")
         self.params = params
+        self.visualize = visualize
         root = Path(params["root_dir"] if train else params["validate_dir"])
         if not root.is_dir():
             raise FileNotFoundError(root)
@@ -67,6 +69,8 @@ class DiscoNetDataset(Dataset):
         self.classes = params["model"]["args"]["category_num"]
         voxel_size = params["model"]["args"].get("voxel_size", [0.25, 0.25, 0.4])
         extent = args.get("area_extents", [[-32, 32], [-32, 32], [-3, 2]])
+        self.voxel_size = np.asarray(voxel_size, dtype=np.float32)
+        self.minimum_voxel = np.floor(np.asarray(extent)[:, 0] / self.voxel_size)
         postprocess_params = deepcopy(params.get("postprocess", {}))
         postprocess_params.setdefault("core_method", "DiscoNetPostprocessor")
         postprocess_params.setdefault("category_num", self.classes)
@@ -151,10 +155,18 @@ class DiscoNetDataset(Dataset):
             "gt_max_iou": [record["gt_max_iou"] for record in decoded_records],
             "label_dict": label_dict,
         }
+        if self.visualize:
+            processed_data_dict["origin_lidar"] = self._voxel_centres(records[0]["voxel_indices_0"])
         if self.kd_flag:
             processed_data_dict["teacher_bev_seq"] = np.stack([record["teacher_bev"].transpose(0, 3, 1, 2) for record in decoded_records])
 
         return processed_data_dict
+
+    def _voxel_centres(self, indices):
+        """Return occupied cell centres with unit occupancy in the fourth column."""
+        points = np.ones((len(indices), 4), dtype=np.float32)
+        points[:, :3] = (indices + self.minimum_voxel + 0.5) * self.voxel_size
+        return points
 
     def _occupancy(self, indices):
         """
@@ -271,6 +283,12 @@ class DiscoNetDataset(Dataset):
         output_dict = self.collate_batch_train(batch)
         output_dict["ego"]["kd_flag"] = False
         output_dict["ego"].pop("teacher_bev_seq", None)
+        points = batch[0].get("origin_lidar")
+        if points is None:
+            # Undo the input rotation to recover the stored voxel coordinates.
+            occupancy = batch[0]["bev_seq"][0, 0].transpose(1, 2, 0)
+            points = self._voxel_centres(np.argwhere(np.rot90(occupancy, 1)))
+        output_dict["ego"]["origin_lidar"] = torch.from_numpy(points[None])
         return output_dict
 
     def post_process(self, data_dict, output_dict):
@@ -278,3 +296,7 @@ class DiscoNetDataset(Dataset):
         pred_box_tensor, pred_score = self.post_processor.post_process(data_dict, output_dict)
         gt_box_tensor = self.post_processor.generate_gt_bbx(data_dict)
         return pred_box_tensor, pred_score, gt_box_tensor
+
+    def visualize_result(self, pred_box_tensor, gt_tensor, pcd, show_vis, save_path, dataset=None):
+        """Draw BEV detections over occupied voxel centres."""
+        self.post_processor.visualize(pred_box_tensor, gt_tensor, pcd, show_vis, save_path, dataset=dataset)

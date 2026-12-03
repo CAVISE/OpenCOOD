@@ -21,7 +21,7 @@ class DiscoNetPostprocessor(BasePostprocessor):
             raise ValueError("CoPerception det anchors require isotropic XY voxel size")
         self.anchors_map = np.zeros((*self.grid[:2], self.anchor_num, 6), dtype=np.float32)
         self.anchors_map[..., 0] = (np.arange(self.grid[1]) * voxel_size[0] + extent[0][0] + voxel_size[0] / 2)[None, :, None]
-        self.anchors_map[..., 1] = (np.arange(self.grid[0]) * voxel_size[0] + extent[0][0] + voxel_size[1] / 2)[:, None, None]
+        self.anchors_map[..., 1] = (np.arange(self.grid[0]) * voxel_size[1] + extent[1][0] + voxel_size[1] / 2)[:, None, None]
         self.anchors_map[..., 2:4] = anchors[:, :2]
         self.anchors_map[..., 4] = np.sin(anchors[:, 2])
         self.anchors_map[..., 5] = np.cos(anchors[:, 2])
@@ -98,3 +98,31 @@ class DiscoNetPostprocessor(BasePostprocessor):
         gt_values = gt_regression[indices]
         anchors = torch.as_tensor(self.anchors_map, device=gt_values.device, dtype=gt_values.dtype)
         return self._decode_boxes(gt_values, anchors[indices])
+
+    def visualize(self, pred_box_tensor, gt_tensor, pcd, show_vis, save_path, dataset=None):
+        """Render BEV boxes and occupied voxel centres, without inventing raw points."""
+        import matplotlib.pyplot as plt
+        from matplotlib.collections import PolyCollection
+
+        def as_numpy(value):
+            return value.detach().cpu().numpy() if torch.is_tensor(value) else np.asarray(value)
+
+        points = as_numpy(pcd).reshape(-1, pcd.shape[-1])
+        bounds = self.params["anchor_args"]["cav_lidar_range"]
+        figure, axes = plt.subplots(figsize=(8, 8))
+        try:
+            axes.set_facecolor("black")
+            axes.scatter(points[:, 0], points[:, 1], s=0.2, c="white")
+            for boxes, color, label in ((gt_tensor, "lime", "GT"), (pred_box_tensor, "red", "Prediction")):
+                if boxes is not None:
+                    axes.add_collection(PolyCollection(as_numpy(boxes), facecolors="none", edgecolors=color, linewidths=1, label=label))
+            axes.set(xlim=(bounds[0], bounds[3]), ylim=(bounds[1], bounds[4]), xlabel="x (m)", ylabel="y (m)")
+            axes.set_aspect("equal")
+            axes.set_title("DiscoNet: occupied voxel centres")
+            axes.legend()
+            if save_path:
+                figure.savefig(save_path, bbox_inches="tight")
+            if show_vis:
+                plt.show()
+        finally:
+            plt.close(figure)

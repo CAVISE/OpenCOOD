@@ -42,7 +42,8 @@ class DiscoNetLoss(nn.Module):
                 s_map = F.log_softmax(student_feat, dim=1)
                 t_map = F.softmax(teacher_feat, dim=1)
 
-                kd_loss += F.kl_div(s_map, t_map, reduction="batchmean")
+                # Sum over channels, then average over agents and spatial positions.
+                kd_loss += F.kl_div(s_map, t_map, reduction="none").sum(dim=1).mean()
 
             total_loss += self.kd_weight * kd_loss
 
