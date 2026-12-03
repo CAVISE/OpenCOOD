@@ -2,11 +2,14 @@
 Dataset class for DiscoNet
 """
 
+from copy import deepcopy
 from pathlib import Path
 
 import numpy as np
 import torch
 from torch.utils.data import Dataset
+
+from opencood.data_utils.post_processor import build_postprocessor
 
 
 class DiscoNetDataset(Dataset):
@@ -64,17 +67,26 @@ class DiscoNetDataset(Dataset):
         self.classes = params["model"]["args"]["category_num"]
         voxel_size = params["model"]["args"].get("voxel_size", [0.25, 0.25, 0.4])
         extent = args.get("area_extents", [[-32, 32], [-32, 32], [-3, 2]])
-        # Same (cx, cy, width, length, sin(angle), cos(angle)) grid as
-        # CoPerception init_anchors_no_check. Its x/y resolution is isotropic.
-        if voxel_size[0] != voxel_size[1]:
-            raise ValueError("CoPerception det anchors require isotropic XY voxel size")
-        anchors = np.asarray(params["model"]["args"]["anchor_size"], dtype=np.float64)
-        self.anchors_map = np.zeros((*self.grid[:2], self.anchor_num, 6), dtype=np.float32)
-        self.anchors_map[..., 0] = (np.arange(self.grid[1]) * voxel_size[0] + extent[0][0] + voxel_size[0] / 2)[None, :, None]
-        self.anchors_map[..., 1] = (np.arange(self.grid[0]) * voxel_size[0] + extent[0][0] + voxel_size[1] / 2)[:, None, None]
-        self.anchors_map[..., 2:4] = anchors[:, :2]
-        self.anchors_map[..., 4] = np.sin(anchors[:, 2])
-        self.anchors_map[..., 5] = np.cos(anchors[:, 2])
+        postprocess_params = deepcopy(params.get("postprocess", {}))
+        postprocess_params.setdefault("core_method", "DiscoNetPostprocessor")
+        postprocess_params.setdefault("category_num", self.classes)
+        anchor_args = postprocess_params.setdefault("anchor_args", {})
+        anchor_args.setdefault("grid_size", self.grid)
+        anchor_args.setdefault("voxel_size", voxel_size)
+        anchor_args.setdefault("cav_lidar_range", np.asarray(extent).T.reshape(-1).tolist())
+        anchor_args.setdefault("sizes", params["model"]["args"]["anchor_size"])
+        if postprocess_params["core_method"] != "DiscoNetPostprocessor":
+            raise ValueError("DiscoNetDataset requires its six-parameter BEV postprocessor")
+        if (
+            tuple(anchor_args["grid_size"]) != self.grid
+            or not np.array_equal(anchor_args["sizes"], params["model"]["args"]["anchor_size"])
+            or not np.array_equal(anchor_args["voxel_size"], voxel_size)
+            or not np.array_equal(anchor_args["cav_lidar_range"], np.asarray(extent).T.reshape(-1))
+            or postprocess_params["category_num"] != self.classes
+        ):
+            raise ValueError("DiscoNet postprocessor geometry and classes must match the dataset/model")
+        self.post_processor = build_postprocessor(postprocess_params, train)
+        self.anchors_map = self.post_processor.generate_anchor_box()
         self.max_cav = params["train_params"]["max_cav"]
         if not self.frames:
             raise ValueError(f"No frames in {root}")
@@ -242,6 +254,27 @@ class DiscoNetDataset(Dataset):
             "gt_max_iou": [[torch.from_numpy(value) for value in sample["gt_max_iou"]] for sample in batch],
         }
         if "teacher_bev_seq" in batch[0]:
+            ego_dict["kd_flag"] = True
             ego_dict["teacher_bev_seq"] = torch.from_numpy(np.concatenate([sample["teacher_bev_seq"] for sample in batch]))
 
         return {"ego": ego_dict}
+
+    def collate_batch_test(self, batch):
+        """
+        Collate one scene for the standard intermediate-fusion evaluator.
+
+        The first active agent is the evaluation ego. Other agents participate
+        in feature fusion, but their local detections are not pooled with ego.
+        """
+        if len(batch) != 1:
+            raise ValueError("DiscoNet evaluation requires batch_size=1")
+        output_dict = self.collate_batch_train(batch)
+        output_dict["ego"]["kd_flag"] = False
+        output_dict["ego"].pop("teacher_bev_seq", None)
+        return output_dict
+
+    def post_process(self, data_dict, output_dict):
+        """Delegate prediction and GT decoding to the configured postprocessor."""
+        pred_box_tensor, pred_score = self.post_processor.post_process(data_dict, output_dict)
+        gt_box_tensor = self.post_processor.generate_gt_bbx(data_dict)
+        return pred_box_tensor, pred_score, gt_box_tensor

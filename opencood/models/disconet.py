@@ -29,9 +29,9 @@ class DiscoNet(nn.Module):
             - 'pairwise_t_matrix': (B, L, L, 4, 4) transformation matrices
             - 'record_len': (B) number of agents in each scene
         """
-        bevs = data_dict["bev_seq"]  # (B*L, Seq, Z, H, W)
-        record_len = data_dict["record_len"]  # (B)
-        pairwise_t_matrix = data_dict["pairwise_t_matrix"]  # (B, L, L, 4, 4)
+        bevs = data_dict["bev_seq"]
+        record_len = data_dict["record_len"]
+        pairwise_t_matrix = data_dict["pairwise_t_matrix"]
 
         kd_flag = data_dict.get("kd_flag", False)
 

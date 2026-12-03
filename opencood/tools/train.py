@@ -45,7 +45,11 @@ def main():
             opencood_train_dataset, batch_sampler=batch_sampler_train, num_workers=num_workers, collate_fn=opencood_train_dataset.collate_batch_train
         )
         val_loader = DataLoader(
-            opencood_validate_dataset, sampler=sampler_val, num_workers=num_workers, collate_fn=opencood_train_dataset.collate_batch_train, drop_last=False
+            opencood_validate_dataset,
+            sampler=sampler_val,
+            num_workers=num_workers,
+            collate_fn=opencood_train_dataset.collate_batch_train,
+            drop_last=False,
         )
     else:
         train_loader = DataLoader(
@@ -70,6 +74,7 @@ def main():
     print("---------------Creating Model------------------")
     model = train_utils.create_model(hypes)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    teacher = train_utils.create_teacher(hypes, device)
 
     # if we want to train from last checkpoint.
     if opt.model_dir:
@@ -128,12 +133,10 @@ def main():
             batch_data = train_utils.to_device(batch_data, device)
 
             if not opt.half:
-                ouput_dict = model(batch_data["ego"])
-                final_loss = criterion(ouput_dict, batch_data["ego"]["label_dict"])
+                final_loss = train_utils.forward_loss(model, criterion, batch_data["ego"], teacher)
             else:
                 with torch.cuda.amp.autocast():
-                    ouput_dict = model(batch_data["ego"])
-                    final_loss = criterion(ouput_dict, batch_data["ego"]["label_dict"])
+                    final_loss = train_utils.forward_loss(model, criterion, batch_data["ego"], teacher)
 
             criterion.logging(epoch, i, len(train_loader), writer, pbar=pbar2)
             pbar2.update(1)
@@ -159,8 +162,7 @@ def main():
                 for i, batch_data in enumerate(val_loader):
                     model.eval()
                     batch_data = train_utils.to_device(batch_data, device)
-                    ouput_dict = model(batch_data["ego"])
-                    final_loss = criterion(ouput_dict, batch_data["ego"]["label_dict"])
+                    final_loss = train_utils.forward_loss(model, criterion, batch_data["ego"], teacher)
                     valid_ave_loss.append(final_loss.item())
 
             valid_ave_loss = statistics.mean(valid_ave_loss)

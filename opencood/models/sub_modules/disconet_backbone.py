@@ -21,10 +21,9 @@ class Conv3D(nn.Module):
         self.bn3d = nn.BatchNorm3d(out_channel)
 
     def forward(self, x):
-        # x: (batch, seq, c, h, w)
-        x = x.permute(0, 2, 1, 3, 4).contiguous()  # (batch, c, seq, h, w)
+        x = x.permute(0, 2, 1, 3, 4).contiguous()
         x = F.relu(self.bn3d(self.conv3d(x)))
-        x = x.permute(0, 2, 1, 3, 4).contiguous()  # (batch, seq, c, h, w)
+        x = x.permute(0, 2, 1, 3, 4).contiguous()
         return x
 
 
@@ -38,7 +37,6 @@ class DiscoNetBackbone(nn.Module):
         super(DiscoNetBackbone, self).__init__()
 
         in_channels = args["in_channels"]
-        self.compress_level = args.get("compress_level", 0)
 
         # Pre-processing слои
         self.conv_pre_1 = nn.Conv2d(in_channels, 32, kernel_size=3, stride=1, padding=1)
