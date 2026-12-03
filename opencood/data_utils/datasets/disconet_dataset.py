@@ -34,6 +34,8 @@ class DiscoNetDataset(Dataset):  # noqa: DC03
     -----
     Empty agent slots are excluded from model inputs and supervision.
     CoPerception coordinates and six-parameter box encoding are preserved.
+    Prepared records require a square XY grid: the occupancy rotation swaps
+    spatial dimensions while the stored label grid retains its dimensions.
     """
 
     def __init__(self, params, visualize=False, train=True, communication_interface=None):
@@ -65,6 +67,11 @@ class DiscoNetDataset(Dataset):  # noqa: DC03
             raise ValueError("Agent directories must contain synchronized frames (including empty slots)")
         self.frames = sorted(frame_names[0], key=lambda frame_name: tuple(map(int, frame_name.split("_"))))
         self.grid = tuple(params["fusion"]["args"]["grid_size"])
+        if self.grid[0] != self.grid[1]:
+            raise ValueError(
+                "DiscoNet CoPerception records require grid_size[0] == grid_size[1]: "
+                "the occupancy rotation swaps X/Y dimensions, while stored labels retain their grid shape"
+            )
         self.anchor_num = len(params["model"]["args"]["anchor_size"])
         self.classes = params["model"]["args"]["category_num"]
         voxel_size = params["model"]["args"].get("voxel_size", [0.25, 0.25, 0.4])
