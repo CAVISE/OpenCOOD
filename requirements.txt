@@ -1,6 +1,5 @@
 --extra-index-url https://download.pytorch.org/whl/cu130
 --extra-index-url https://ratharog.github.io/cumm-spconv/
-carla==0.9.16
 cumm-cu130==0.9.1
 easydict==1.14
 einops==0.8.2

@@ -40,3 +40,19 @@ Execute the following command:
 cd logreplay
 python scenario/scenarios_manager.py
 ```
+
+## CARLA 1.0 Python API
+
+Log replay imports CARLA. OpenCOOD leaves simulator installation to the caller
+so installing its training or inference dependencies does not replace an
+existing client. For Python 3.12 on Linux x86_64, install the unmodified wheel
+from the official CARLA 1.0 release, mirrored as an OpenCDA release asset:
+
+```bash
+python -m pip install 'carla @ https://github.com/CAVISE/CAVISE/releases/download/carla-1.0-python-api/carla-1.0-cp312-cp312-linux_x86_64.whl#sha256=d5c2058c7c08c7c2cac7396a9125db8a4557e5751b5bdf6d29ce03c4bf11e651'
+python -m pip install -r requirements.txt
+python -m pip install --no-build-isolation --no-deps -e .
+```
+
+Run these commands from the OpenCOOD root. The CAVISE OpenCDA image installs
+the same pinned wheel separately. Keep the client and server versions at 1.0.
