@@ -22,7 +22,7 @@ def bbx2linset(bbx_corner, order="hwl", color=(0, 1, 0)):
     Parameters
     ----------
     bbx_corner : torch.Tensor
-        shape: (n, 8, 3).
+        shape: (n, 8, 3) or BEV corners (n, 4, 2).
 
     order : str
         The order of the bounding box if shape is (n, 7)
@@ -44,12 +44,16 @@ def bbx2linset(bbx_corner, order="hwl", color=(0, 1, 0)):
     # Our lines span from points 0 to 1, 1 to 2, 2 to 3, etc...
     lines = [[0, 1], [1, 2], [2, 3], [0, 3], [4, 5], [5, 6], [6, 7], [4, 7], [0, 4], [1, 5], [2, 6], [3, 7]]
 
+    if bbx_corner.shape[1:] == (4, 2):
+        bbx_corner = np.pad(bbx_corner, ((0, 0), (0, 0), (0, 1)))
+        lines = [[0, 1], [1, 2], [2, 3], [3, 0]]
+
     # Use the same color for all lines
     colors = [list(color) for _ in range(len(lines))]
     bbx_linset = []
 
     for i in range(bbx_corner.shape[0]):
-        bbx = bbx_corner[i]
+        bbx = bbx_corner[i].copy()
         # o3d use right-hand coordinate
         bbx[:, :1] = -bbx[:, :1]
 
@@ -416,6 +420,7 @@ def visualize_inference_sample_dataloader(pred_box_tensor, gt_box_tensor, origin
     if origin_lidar.shape[1] > 4:
         origin_lidar = origin_lidar[:, 1:]
 
+    origin_lidar = origin_lidar.copy()
     origin_lidar_intcolor = color_encoding(origin_lidar[:, -1] if mode == "intensity" else origin_lidar[:, 2], mode=mode)
 
     if not isinstance(pred_box_tensor, np.ndarray):

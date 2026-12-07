@@ -2,6 +2,10 @@ from importlib import import_module
 
 
 _DATASET_REGISTRY = {
+    "DiscoNetDataset": (
+        "opencood.data_utils.datasets.disconet_dataset",
+        "DiscoNetDataset",
+    ),
     "LateFusionDataset": (
         "opencood.data_utils.datasets.late_fusion_dataset",
         "LateFusionDataset",

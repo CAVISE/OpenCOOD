@@ -4,10 +4,58 @@ import yaml
 import sys
 import os
 import re
+import math
 from datetime import datetime
 
 import torch
 import torch.optim as optim
+
+
+def create_teacher(hypes, device):
+    """Load a frozen teacher for explicitly enabled DiscoNet distillation."""
+    if hypes["model"]["core_method"] != "disconet":
+        return None
+    kd_flag = hypes["fusion"]["args"].get("kd_flag", False)
+    kd_weight = hypes["loss"]["args"].get("kd_weight", 0.0)
+    if not math.isfinite(kd_weight) or kd_weight < 0:
+        raise ValueError("kd_weight must be finite and nonnegative")
+    if bool(kd_flag) != (kd_weight > 0):
+        raise ValueError("Enable kd_flag and a positive kd_weight together, or disable both")
+    if not kd_flag:
+        return None
+    config = hypes.get("teacher", {})
+    checkpoint_path = config.get("checkpoint")
+    if not checkpoint_path:
+        raise ValueError("DiscoNet distillation requires teacher.checkpoint")
+    teacher_model = {
+        "core_method": config.get("core_method", "teacher_net"),
+        "args": config.get("args", hypes["model"]["args"]),
+    }
+    if teacher_model["core_method"] != "teacher_net":
+        raise ValueError("DiscoNet distillation requires a compatible TeacherNet")
+    teacher = create_model({"model": teacher_model})
+    checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
+    if "model_state_dict" in checkpoint:
+        checkpoint = checkpoint["model_state_dict"]
+    elif "state_dict" in checkpoint:
+        checkpoint = checkpoint["state_dict"]
+    teacher.load_state_dict(checkpoint, strict=True)
+    teacher.to(device)
+    teacher.requires_grad_(False)
+    teacher.eval()
+    return teacher
+
+
+def forward_loss(model, criterion, batch_data, teacher=None):
+    """Run ordinary detection or student/teacher loss under the caller's AMP context."""
+    if teacher is None:
+        return criterion(model(batch_data), batch_data["label_dict"])
+    if not batch_data.get("kd_flag", False) or "teacher_bev_seq" not in batch_data:
+        raise ValueError("Distillation requires kd_flag and teacher_bev_seq in the collated batch")
+    teacher.eval()
+    with torch.no_grad():
+        teacher_output = teacher({"bev_seq": batch_data["teacher_bev_seq"]})
+    return criterion(model(batch_data), batch_data["label_dict"], teacher_output_dict=teacher_output)
 
 
 def load_saved_model(saved_path, model):
